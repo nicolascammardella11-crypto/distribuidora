@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Distribuidora Independiente</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        :root { --brand: #2d1a3d; }
+        body { background-color: #f3f4f6; font-family: 'Segoe UI', sans-serif; color: #000; }
+        .bg-brand { background-color: var(--brand); }
+        .hidden-section { display: none !important; }
+        .card { background: white; border-radius: 12px; padding: 1.25rem; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); }
+        
+        /* Forzar visibilidad de textos en select e inputs */
+        select, input { 
+            color: #000000 !important; 
+            background-color: #ffffff !important; 
+            border: 1px solid #d1d5db !important;
+        }
+        select { appearance: auto !important; }
+    </style>
+</head>
+<body onload="cargarDatosDesdeExcel()">
+
+    <div id="screen-1" class="max-w-md mx-auto p-4">
+        <header class="bg-brand text-white p-6 -mx-4 -mt-4 mb-6 shadow-xl rounded-b-3xl text-center">
+            <h1 class="text-2xl font-bold italic">Distribuidora Independiente</h1>
+        </header>
+        <div class="card space-y-5">
+            <label class="text-[10px] font-black text-gray-400 uppercase tracking-widest">Código de Cliente (desde Excel)</label>
+            <div class="flex gap-2 mt-1">
+                <input type="text" id="input-busqueda" placeholder="Ej: 1505" class="flex-1 border-b-2 focus:border-brand outline-none text-xl p-2 rounded-lg">
+                <button onclick="buscarCliente()" class="bg-brand text-white px-4 py-2 rounded-lg hover:bg-purple-900 transition-colors">
+                    <i class="fas fa-search"></i>
+                </button>
+            </div>
+            <div id="info-cliente" class="hidden-section bg-purple-50 p-4 rounded-xl border border-purple-100 text-sm">
+                <p class="text-brand font-bold text-lg" id="out-comercio"></p>
+                <p id="out-dir" class="text-gray-700 font-medium"></p>
+                <p id="out-loc" class="text-gray-500 text-xs"></p>
+            </div>
+        </div>
+        <button onclick="irAPaso2()" id="btn-next-1" class="hidden-section w-full bg-brand text-white py-4 rounded-2xl mt-6 font-bold shadow-lg">SIGUIENTE <i class="fas fa-chevron-right ml-2"></i></button>
+    </div>
+
+    <div id="screen-2" class="hidden-section max-w-md mx-auto p-4">
+        <header class="bg-brand text-white p-5 -mx-4 -mt-4 mb-6 flex justify-between items-center shadow-lg">
+            <button onclick="volver(1)"><i class="fas fa-arrow-left"></i></button>
+            <h2 class="font-bold">Carga de Pedido</h2>
+            <select id="select-lista" onchange="actualizarInterfaz()" class="font-bold p-1 rounded border-none text-black">
+                <option value="lista1">LISTA 1</option>
+                <option value="lista2">LISTA 2</option>
+                <option value="lista3">LISTA 3</option>
+            </select>
+        </header>
+        <div class="space-y-3" id="contenedor-productos">
+            <p class="text-center text-gray-400">Sincronizando datos...</p>
+        </div>
+        <button onclick="irAPaso3()" class="w-full bg-brand text-white py-4 rounded-2xl mt-8 font-bold shadow-lg uppercase">Ver Total <i class="fas fa-calculator ml-2"></i></button>
+    </div>
+
+    <div id="screen-3" class="hidden-section max-w-md mx-auto p-4">
+        <header class="bg-brand text-white p-5 -mx-4 -mt-4 mb-6 flex items-center gap-4">
+            <button onclick="volver(2)"><i class="fas fa-arrow-left"></i></button>
+            <h1 class="text-lg font-bold">Resumen y Pago</h1>
+        </header>
+        <div class="card mb-4 border-l-4 border-yellow-400">
+            <p class="text-xs font-bold text-gray-400 uppercase">Total a cobrar</p>
+            <p id="total-monto" class="text-3xl font-black text-brand"></p>
+        </div>
+        <div class="card space-y-4">
+            <div class="flex gap-2">
+                <button onclick="togglePago(true)" id="pago-si" class="flex-1 py-3 rounded-xl border-2 border-green-500 font-bold text-green-600">PAGÓ</button>
+                <button onclick="togglePago(false)" id="pago-no" class="flex-1 py-3 rounded-xl border-2 border-red-500 font-bold text-red-600">NO PAGÓ</button>
+            </div>
+            <div id="box-metodo" class="hidden-section">
+                <select id="metodo-pago" class="w-full p-3 border-2 rounded-xl font-bold">
+                    <option>Efectivo</option>
+                    <option>Transferencia</option>
+                    <option>Cheque</option>
+                </select>
+            </div>
+            <div id="box-fecha" class="hidden-section">
+                <input type="date" id="fecha-pago" class="w-full p-3 border-2 rounded-xl bg-red-50 font-bold">
+            </div>
+        </div>
+        <button onclick="finalizar()" id="btn-enviar" class="w-full bg-green-600 text-white py-4 rounded-2xl mt-8 font-bold shadow-xl uppercase">Confirmar y Enviar al Excel</button>
+    </div>
+
+    <script>
+        const URL_EXCEL = "https://script.google.com/macros/s/AKfycbzaOVU6ZQ9owvUk7Won0aXNTC0wPm__rH5_ORYd0BFaittKjDQuQjfgJravm_0ceOczTA/exec";
+        
+        let preciosDB = {};
+        let clientesDB = {};
+        let totalFinal = 0;
+
+        async function cargarDatosDesdeExcel() {
+            try {
+                const response = await fetch(URL_EXCEL);
+                const data = await response.json();
+                preciosDB = data.precios;
+                clientesDB = data.clientes;
+                actualizarInterfaz();
+            } catch (e) {
+                alert("Error al sincronizar. Asegúrate de tener las pestañas 'Clientes' y 'Precios' en tu Excel.");
+            }
+        }
+
+        function actualizarInterfaz() {
+            const lista = document.getElementById('select-lista').value;
+            const container = document.getElementById('contenedor-productos');
+            container.innerHTML = "";
+            Object.keys(preciosDB).forEach(prod => {
+                container.innerHTML += `
+                    <div class="card flex justify-between items-center border-l-4 border-transparent hover:border-brand">
+                        <div>
+                            <p class="font-bold text-black">${prod}</p>
+                            <p class="text-xs text-green-600 font-bold">$${preciosDB[prod][lista]}</p>
+                        </div>
+                        <input type="number" class="cant-input w-20 border-2 rounded-lg p-2 text-center font-bold" data-prod="${prod}" placeholder="0">
+                    </div>`;
+            });
+        }
+
+        function buscarCliente() {
+            const cod = document.getElementById('input-busqueda').value;
+            const res = clientesDB[cod];
+            if(res) {
+                document.getElementById('out-comercio').innerText = res.nombre;
+                document.getElementById('out-dir').innerText = res.dir;
+                document.getElementById('out-loc').innerText = res.loc;
+                document.getElementById('info-cliente').classList.remove('hidden-section');
+                document.getElementById('btn-next-1').classList.remove('hidden-section');
+            } else { alert("Código de cliente no encontrado en el Excel."); }
+        }
+
+        function irAPaso2() {
+            document.getElementById('screen-1').classList.add('hidden-section');
+            document.getElementById('screen-2').classList.remove('hidden-section');
+        }
+
+        function irAPaso3() {
+            const lista = document.getElementById('select-lista').value;
+            let total = 0;
+            document.querySelectorAll('.cant-input').forEach(input => {
+                const cant = parseInt(input.value) || 0;
+                total += cant * preciosDB[input.dataset.prod][lista];
+            });
+            totalFinal = total;
+            document.getElementById('total-monto').innerText = `$${total.toLocaleString()}`;
+            document.getElementById('screen-2').classList.add('hidden-section');
+            document.getElementById('screen-3').classList.remove('hidden-section');
+        }
+
+        function togglePago(p) {
+            document.getElementById('box-metodo').classList.toggle('hidden-section', !p);
+            document.getElementById('box-fecha').classList.toggle('hidden-section', p);
+            document.getElementById('pago-si').className = p ? "flex-1 py-3 rounded-xl bg-green-500 text-white font-bold" : "flex-1 py-3 rounded-xl border-2 border-green-500 text-green-600 font-bold";
+            document.getElementById('pago-no').className = !p ? "flex-1 py-3 rounded-xl bg-red-500 text-white font-bold" : "flex-1 py-3 rounded-xl border-2 border-red-500 text-red-600 font-bold";
+        }
+
+        function finalizar() {
+            const btn = document.getElementById('btn-enviar');
+            btn.innerText = "ENVIANDO..."; btn.disabled = true;
+            const datos = {
+                cliente: document.getElementById('out-comercio').innerText,
+                lista: document.getElementById('select-lista').value,
+                total: totalFinal,
+                estado: document.getElementById('box-fecha').classList.contains('hidden-section') ? "PAGÓ" : "NO PAGÓ",
+                detallePago: document.getElementById('box-fecha').classList.contains('hidden-section') ? document.getElementById('metodo-pago').value : document.getElementById('fecha-pago').value
+            };
+            fetch(URL_EXCEL, { method: 'POST', mode: 'no-cors', body: JSON.stringify(datos) })
+            .then(() => { alert("¡Venta registrada con éxito!"); location.reload(); });
+        }
+
+        function volver(s) {
+            document.querySelectorAll('body > div').forEach(d => d.classList.add('hidden-section'));
+            document.getElementById('screen-'+s).classList.remove('hidden-section');
+        }
+    </script>
+</body>
+</html>
